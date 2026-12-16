@@ -51,3 +51,14 @@ def test_rpc_failure_returns_1(capsys, monkeypatch):
     )
     assert main([ADDR, "--rounds", "1"], rpc=broken) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_version_flag(capsys):
+    import pytest
+
+    from solana_sentinel import __version__
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    assert __version__ in capsys.readouterr().out

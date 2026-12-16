@@ -6,6 +6,7 @@ import sys
 import time
 from collections.abc import Sequence
 
+from . import __version__
 from .address import is_valid_address
 from .rpc import RpcError, SolanaRpc
 from .units import format_sol, sol_to_lamports
@@ -14,6 +15,7 @@ from .watcher import WalletWatcher
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="solana-sentinel", description="Watch Solana wallets.")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("addresses", nargs="+", help="wallet addresses (base58)")
     p.add_argument("--rpc", default="https://api.mainnet-beta.solana.com", help="JSON-RPC URL")
     p.add_argument("--interval", type=float, default=15.0, help="seconds between polls")
