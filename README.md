@@ -49,4 +49,4 @@ Tests run against an in-memory fake chain (`httpx.MockTransport`), no network ne
 
 ## License
 
-MIT © Lazy Ants Agency
+MIT © Lazy Ants
