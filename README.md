@@ -1,5 +1,7 @@
 # solana-sentinel
 
+[![CI](https://github.com/lazy-ants/solana-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/lazy-ants/solana-sentinel/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A small Python tool that watches Solana wallets over JSON-RPC and prints **balance changes** and
 **new transactions** as JSON lines, ready for `jq`, a log shipper or a Telegram webhook.
 
