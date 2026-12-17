@@ -3,7 +3,8 @@
 [![CI](https://github.com/lazy-ants/solana-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/lazy-ants/solana-sentinel/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A small Python tool that watches Solana wallets over JSON-RPC and prints **balance changes** and
-**new transactions** as JSON lines, ready for `jq`, a log shipper or a Telegram webhook.
+**new transactions** as JSON lines, ready for `jq` or a log shipper, or pushed to your own
+HTTP endpoint.
 
 > Solana *programs* (on-chain "contracts") are written in Rust/Anchor. This project is the
 > off-chain side: monitoring and alerting for the accounts those programs touch.
@@ -25,6 +26,34 @@ solana-sentinel So11111111111111111111111111111111111111112 \
 - Transient errors (HTTP 429/5xx, network errors) are retried with exponential backoff;
   JSON-RPC errors and 4xx responses fail fast. Exit codes: `0` ok, `1` RPC failure, `2` bad input.
 - Amounts use integer lamports and `Decimal`, never floats.
+
+## Webhooks
+
+```bash
+export SOLANA_SENTINEL_WEBHOOK_URL="https://example.com/hooks/solana"
+export SOLANA_SENTINEL_WEBHOOK_SECRET="a-long-random-string"   # optional
+solana-sentinel <ADDRESS>
+```
+
+Each event is still printed, and is also sent as a `POST` with the same JSON object as the body.
+`--webhook URL` works too, but if the URL carries a token prefer the environment variable, which
+does not show up in the process list. The body is the raw event, so services that expect their own
+format (Slack, Telegram) need a small relay in between.
+
+- Network errors, HTTP 429 and 5xx are retried twice with exponential backoff (10 s timeout per
+  attempt). Other non-2xx responses are not retried, and redirects are not followed.
+- A failed delivery prints a warning (without the URL) and watching continues. The event is not
+  queued for later, so keep stdout if you cannot afford to lose it.
+- With a secret set, requests carry `X-Sentinel-Timestamp` (Unix seconds) and
+  `X-Sentinel-Signature: sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<raw body>`. Verify it
+  with a constant-time comparison and reject old timestamps:
+
+```python
+expected = "sha256=" + hmac.new(
+    secret.encode(), timestamp.encode() + b"." + raw_body, hashlib.sha256
+).hexdigest()
+ok = hmac.compare_digest(expected, signature) and abs(time.time() - int(timestamp)) < 300
+```
 
 ## Library use
 

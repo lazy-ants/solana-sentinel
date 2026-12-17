@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -11,6 +12,7 @@ from .address import is_valid_address
 from .rpc import RpcError, SolanaRpc
 from .units import format_sol, sol_to_lamports
 from .watcher import WalletWatcher
+from .webhook import Webhook, WebhookError, is_valid_webhook_url
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,10 +23,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=float, default=15.0, help="seconds between polls")
     p.add_argument("--threshold", default="0", help="minimum balance change in SOL to report")
     p.add_argument("--rounds", type=int, default=0, help="stop after N polls (0 = run forever)")
+    p.add_argument(
+        "--webhook",
+        help="POST each event to this URL (or set SOLANA_SENTINEL_WEBHOOK_URL); "
+        "set SOLANA_SENTINEL_WEBHOOK_SECRET to sign requests",
+    )
     return p
 
 
-def main(argv: Sequence[str] | None = None, rpc: SolanaRpc | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    rpc: SolanaRpc | None = None,
+    webhook: Webhook | None = None,
+) -> int:
     args = build_parser().parse_args(argv)
 
     bad = [a for a in args.addresses if not is_valid_address(a)]
@@ -37,6 +48,13 @@ def main(argv: Sequence[str] | None = None, rpc: SolanaRpc | None = None) -> int
         print(f"error: invalid threshold: {args.threshold}", file=sys.stderr)
         return 2
 
+    url = args.webhook or os.environ.get("SOLANA_SENTINEL_WEBHOOK_URL")
+    if url:
+        if not is_valid_webhook_url(url):
+            print("error: webhook URL must be an http(s) URL", file=sys.stderr)
+            return 2
+        webhook = webhook or Webhook(url, os.environ.get("SOLANA_SENTINEL_WEBHOOK_SECRET"))
+
     watcher = WalletWatcher(rpc or SolanaRpc(args.rpc), args.addresses, threshold)
     round_number = 0
     try:
@@ -47,6 +65,11 @@ def main(argv: Sequence[str] | None = None, rpc: SolanaRpc | None = None) -> int
                 if event.kind == "balance_change":
                     line["delta_sol"] = format_sol(event.detail["delta"])
                 print(json.dumps(line), flush=True)
+                if url and webhook:
+                    try:
+                        webhook.send(line)
+                    except WebhookError as exc:
+                        print(f"warning: {exc}", file=sys.stderr)
             if args.rounds and round_number >= args.rounds:
                 return 0
             time.sleep(args.interval)
