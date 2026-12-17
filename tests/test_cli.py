@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from solana_sentinel.cli import main
 
 from .conftest import ADDR
@@ -54,11 +56,24 @@ def test_rpc_failure_returns_1(capsys, monkeypatch):
 
 
 def test_version_flag(capsys):
-    import pytest
-
     from solana_sentinel import __version__
 
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "message"),
+    [
+        ("--interval", "-1", "invalid interval"),
+        ("--interval", "nan", "invalid interval"),
+        ("--interval", "inf", "invalid interval"),
+        ("--rounds", "-1", "invalid rounds"),
+        ("--threshold", "-0.5", "invalid threshold"),
+    ],
+)
+def test_rejects_out_of_range_options(flag, value, message, rpc, capsys):
+    assert main([ADDR, f"{flag}={value}"], rpc=rpc) == 2
+    assert message in capsys.readouterr().err

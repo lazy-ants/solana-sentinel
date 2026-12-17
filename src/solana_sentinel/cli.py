@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -42,8 +43,16 @@ def main(
     if bad:
         print(f"error: invalid address: {', '.join(bad)}", file=sys.stderr)
         return 2
+    if not (math.isfinite(args.interval) and args.interval >= 0):
+        print(f"error: invalid interval: {args.interval}", file=sys.stderr)
+        return 2
+    if args.rounds < 0:
+        print(f"error: invalid rounds: {args.rounds}", file=sys.stderr)
+        return 2
     try:
         threshold = sol_to_lamports(args.threshold)
+        if threshold < 0:
+            raise ValueError("negative")
     except Exception:
         print(f"error: invalid threshold: {args.threshold}", file=sys.stderr)
         return 2
