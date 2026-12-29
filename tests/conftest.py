@@ -13,6 +13,7 @@ class FakeChain:
     def __init__(self) -> None:
         self.balances: dict[str, int] = {}
         self.signatures: dict[str, list[str]] = {}  # newest first
+        self.failed: set[str] = set()
         self.calls: list[tuple[str, list]] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -26,11 +27,21 @@ class FakeChain:
             result = {"context": {"slot": 1}, "value": self.balances.get(address, 0)}
         elif method == "getSignaturesForAddress":
             options = params[1]
-            sigs = self.signatures.get(address, [])
+            history = self.signatures.get(address, [])
+            slots = {s: len(history) - i for i, s in enumerate(history)}
+            sigs = history
+            if "before" in options:
+                sigs = sigs[sigs.index(options["before"]) + 1 :]
             if "until" in options and options["until"] in sigs:
                 sigs = sigs[: sigs.index(options["until"])]
-            rows = [{"signature": s, "err": None} for s in sigs[: options["limit"]]]
-            result = rows
+            result = [
+                {
+                    "signature": s,
+                    "slot": slots[s],
+                    "err": {"InstructionError": [0, "Custom"]} if s in self.failed else None,
+                }
+                for s in sigs[: options["limit"]]
+            ]
         else:
             return httpx.Response(
                 200,

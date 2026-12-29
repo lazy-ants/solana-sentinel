@@ -22,8 +22,8 @@ def test_get_balance_and_signatures(chain, rpc):
 def test_failed_transactions_are_skipped():
     def handler(_req):
         rows = [
-            {"signature": "bad", "err": {"InstructionError": [0, "Custom"]}},
-            {"signature": "ok", "err": None},
+            {"signature": "bad", "slot": 2, "err": {"InstructionError": [0, "Custom"]}},
+            {"signature": "ok", "slot": 1, "err": None},
         ]
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": rows})
 

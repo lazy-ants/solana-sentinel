@@ -71,3 +71,50 @@ def test_wallet_without_history_gets_first_signature_later(chain, rpc):
     events = w.poll()
     assert events[0].kind == "new_transactions"
     assert events[0].detail["signatures"] == ["s1"]
+
+
+def test_failed_newest_transaction_at_start_does_not_replay_history(chain, rpc):
+    chain.signatures[ADDR] = ["s3", "s2", "s1"]
+    chain.failed = {"s3"}
+    w = WalletWatcher(rpc, [ADDR])
+    w.poll()
+    assert w.poll() == []
+
+    chain.signatures[ADDR] = ["s4", "s3", "s2", "s1"]
+    assert w.poll()[0].detail["signatures"] == ["s4"]
+
+
+def test_failed_transactions_are_not_reported_and_not_read_again(chain, rpc):
+    chain.signatures[ADDR] = ["s1"]
+    w = WalletWatcher(rpc, [ADDR])
+    w.poll()
+
+    chain.signatures[ADDR] = ["s2", "s1"]
+    chain.failed = {"s2"}
+    assert w.poll() == []
+
+    w.poll()
+    assert chain.calls[-1][1][1]["until"] == "s2"
+
+
+def test_burst_larger_than_a_page_is_reported_in_full(chain, rpc):
+    chain.signatures[ADDR] = ["s0"]
+    w = WalletWatcher(rpc, [ADDR])
+    w.poll()
+
+    burst = [f"s{i}" for i in range(2_500, 0, -1)]
+    chain.signatures[ADDR] = [*burst, "s0"]
+    assert w.poll()[0].detail["signatures"] == burst
+    assert w.poll() == []
+
+
+def test_node_that_does_not_know_the_last_signature_does_not_replay_history(chain, rpc):
+    chain.signatures[ADDR] = ["s3", "s2", "s1"]
+    w = WalletWatcher(rpc, [ADDR])
+    w.poll()
+
+    chain.signatures[ADDR] = ["s2", "s1"]  # answered by a node that lags behind
+    assert w.poll() == []
+
+    chain.signatures[ADDR] = ["s4", "s3", "s2", "s1"]
+    assert w.poll()[0].detail["signatures"] == ["s4"]

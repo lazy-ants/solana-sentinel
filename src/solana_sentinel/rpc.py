@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+MAX_SIGNATURES = 1000  # the most getSignaturesForAddress returns in one call
 
 
 class RpcError(Exception):
     """The node answered with a JSON-RPC error or the request kept failing."""
+
+
+@dataclass(frozen=True)
+class SignatureInfo:
+    signature: str
+    slot: int
+    failed: bool
 
 
 class SolanaRpc:
@@ -67,9 +76,29 @@ class SolanaRpc:
     def get_signatures(
         self, address: str, *, limit: int = 20, until: str | None = None
     ) -> list[str]:
-        """Newest-first transaction signatures; `until` stops at an already-seen signature."""
+        """Newest-first signatures of successful transactions, from one page of `limit` rows.
+
+        `until` stops at an already-seen signature. Failed transactions count towards `limit`.
+        """
+        page = self.get_signature_page(address, limit=limit, until=until)
+        return [row.signature for row in page if not row.failed]
+
+    def get_signature_page(
+        self,
+        address: str,
+        *,
+        limit: int = MAX_SIGNATURES,
+        until: str | None = None,
+        before: str | None = None,
+    ) -> list[SignatureInfo]:
+        """One newest-first page, failed transactions included; `before` continues a page."""
         options: dict[str, Any] = {"limit": limit, "commitment": "confirmed"}
         if until:
             options["until"] = until
+        if before:
+            options["before"] = before
         rows = self._call("getSignaturesForAddress", [address, options])
-        return [row["signature"] for row in rows if row.get("err") is None]
+        return [
+            SignatureInfo(row["signature"], int(row["slot"]), row.get("err") is not None)
+            for row in rows
+        ]
