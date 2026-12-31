@@ -14,6 +14,7 @@ class FakeChain:
         self.balances: dict[str, int] = {}
         self.signatures: dict[str, list[str]] = {}  # newest first
         self.failed: set[str] = set()
+        self.down: set[tuple[str, str]] = set()  # (method, address) pairs answered with an error
         self.calls: list[tuple[str, list]] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -23,6 +24,8 @@ class FakeChain:
         method, params = body["method"], body["params"]
         self.calls.append((method, params))
         address = params[0]
+        if (method, address) in self.down:
+            return httpx.Response(403)
         if method == "getBalance":
             result = {"context": {"slot": 1}, "value": self.balances.get(address, 0)}
         elif method == "getSignaturesForAddress":

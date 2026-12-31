@@ -1,3 +1,6 @@
+import pytest
+
+from solana_sentinel.rpc import RpcError
 from solana_sentinel.watcher import WalletWatcher
 
 from .conftest import ADDR, OTHER
@@ -118,3 +121,52 @@ def test_node_that_does_not_know_the_last_signature_does_not_replay_history(chai
 
     chain.signatures[ADDR] = ["s4", "s3", "s2", "s1"]
     assert w.poll()[0].detail["signatures"] == ["s4"]
+
+
+def test_a_repeated_address_is_reported_once(chain, rpc):
+    w = WalletWatcher(rpc, [ADDR, ADDR])
+    w.poll()
+    chain.balances[ADDR] = 5
+    assert len(w.poll()) == 1
+
+
+def _both_wallets_change_while_one_is_down(chain, rpc):
+    chain.signatures = {ADDR: ["a1"], OTHER: ["b1"]}
+    w = WalletWatcher(rpc, [ADDR, OTHER])
+    w.poll()
+    chain.balances = {ADDR: 5, OTHER: 7}
+    chain.signatures = {ADDR: ["a2", "a1"], OTHER: ["b2", "b1"]}
+    chain.down = {("getSignaturesForAddress", OTHER)}  # its balance can still be read
+    return w
+
+
+def test_a_failed_poll_changes_nothing_so_the_next_one_reports_everything(chain, rpc):
+    w = _both_wallets_change_while_one_is_down(chain, rpc)
+    with pytest.raises(RpcError):
+        w.poll()
+
+    chain.down = set()
+    assert [(e.kind, e.address) for e in w.poll()] == [
+        ("balance_change", ADDR),
+        ("new_transactions", ADDR),
+        ("balance_change", OTHER),
+        ("new_transactions", OTHER),
+    ]
+    assert w.poll() == []
+
+
+def test_on_error_skips_only_the_wallet_that_failed(chain, rpc):
+    w = _both_wallets_change_while_one_is_down(chain, rpc)
+    errors = []
+    events = w.poll(on_error=lambda address, exc: errors.append((address, str(exc))))
+    assert [(e.kind, e.address) for e in events] == [
+        ("balance_change", ADDR),
+        ("new_transactions", ADDR),
+    ]
+    assert errors == [(OTHER, "HTTP 403")]
+
+    chain.down = set()
+    assert [(e.kind, e.address) for e in w.poll()] == [
+        ("balance_change", OTHER),
+        ("new_transactions", OTHER),
+    ]

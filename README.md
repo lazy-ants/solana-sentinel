@@ -68,6 +68,10 @@ watcher.poll()  # baseline
 events = watcher.poll()  # list[Event]
 ```
 
+If a wallet cannot be read, `poll()` raises `RpcError` and changes nothing, so the next call reports
+everything the failed one could not. Pass `on_error=lambda address, exc: ...` to skip only the wallet
+that failed.
+
 ## Develop
 
 ```bash
