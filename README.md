@@ -25,8 +25,8 @@ solana-sentinel So11111111111111111111111111111111111111112 \
 - Failed transactions are not reported; only `confirmed` data is used.
 - All successful transactions since the previous poll are listed, newest first. After a burst the
   watcher reads the history in pages of 1000, so a very busy address costs extra RPC calls.
-- Transient errors (HTTP 429/5xx, network errors) are retried with exponential backoff;
-  JSON-RPC errors and 4xx responses fail fast. Exit codes: `0` ok, `1` RPC failure, `2` bad input.
+- Transient errors (HTTP 429/5xx, network errors, a page instead of JSON) are retried with
+  exponential backoff; JSON-RPC errors and 4xx responses fail fast. Exit codes: `0` ok, `1` RPC failure, `2` bad input.
 - Amounts use integer lamports and `Decimal`, never floats.
 
 ## Webhooks

@@ -54,16 +54,27 @@ class SolanaRpc:
             except httpx.TransportError as exc:
                 last_error = exc
                 continue
+            except httpx.InvalidURL as exc:
+                raise RpcError(f"{method}: invalid RPC URL") from exc
             if response.status_code in RETRYABLE_STATUS:
                 last_error = RpcError(f"HTTP {response.status_code}")
                 continue
-            if response.status_code >= 400:
+            if not response.is_success:
                 raise RpcError(f"HTTP {response.status_code}")
 
-            body = response.json()
-            if "error" in body:
-                err = body["error"]
+            try:
+                body = response.json()
+            except ValueError:
+                # A gateway in front of the node answered with a page of its own.
+                last_error = RpcError("response is not JSON")
+                continue
+            err = body.get("error") if isinstance(body, dict) else None
+            if isinstance(err, dict):
                 raise RpcError(f"{method}: {err.get('message', err)} (code {err.get('code')})")
+            if err is not None:
+                raise RpcError(f"{method}: {err}")
+            if not isinstance(body, dict) or body.get("result") is None:
+                raise RpcError(f"{method}: unexpected response")
             return body["result"]
 
         raise RpcError(f"{method} failed after {self._retries + 1} attempts: {last_error}")
@@ -71,7 +82,10 @@ class SolanaRpc:
     def get_balance(self, address: str) -> int:
         """Balance in lamports (confirmed commitment)."""
         result = self._call("getBalance", [address, {"commitment": "confirmed"}])
-        return int(result["value"])
+        try:
+            return int(result["value"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RpcError("getBalance: unexpected response") from exc
 
     def get_signatures(
         self, address: str, *, limit: int = 20, until: str | None = None
@@ -98,7 +112,10 @@ class SolanaRpc:
         if before:
             options["before"] = before
         rows = self._call("getSignaturesForAddress", [address, options])
-        return [
-            SignatureInfo(row["signature"], int(row["slot"]), row.get("err") is not None)
-            for row in rows
-        ]
+        try:
+            return [
+                SignatureInfo(row["signature"], int(row["slot"]), row.get("err") is not None)
+                for row in rows
+            ]
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise RpcError("getSignaturesForAddress: unexpected response") from exc

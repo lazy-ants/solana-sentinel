@@ -92,3 +92,39 @@ def test_backoff_doubles():
     with pytest.raises(RpcError):
         rpc.get_balance(ADDR)
     assert sleeps == [1.0, 2.0, 4.0]
+
+
+def test_a_page_instead_of_json_is_retried():
+    responses = [
+        httpx.Response(200, text="<html>One moment, please</html>"),
+        httpx.Response(200, json={"result": {"value": 7}}),
+    ]
+    rpc = make_rpc(lambda _req: responses.pop(0))
+    assert rpc.get_balance(ADDR) == 7
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        (httpx.Response(200, text="<html>"), "failed after 4 attempts: response is not JSON"),
+        (httpx.Response(301, headers={"Location": "https://other.example"}), "HTTP 301"),
+        (httpx.Response(200, json=[]), "getBalance: unexpected response"),
+        (httpx.Response(200, json={"id": 1}), "getBalance: unexpected response"),
+        (httpx.Response(200, json={"error": "quota exceeded"}), "getBalance: quota exceeded"),
+        (httpx.Response(200, json={"result": None}), "getBalance: unexpected response"),
+    ],
+)
+def test_unusable_responses_are_rpc_errors(response, message):
+    with pytest.raises(RpcError, match=message):
+        make_rpc(lambda _req: response).get_balance(ADDR)
+
+
+def test_unusable_signature_rows_are_an_rpc_error():
+    rpc = make_rpc(lambda _req: httpx.Response(200, json={"result": [{"slot": 1}]}))
+    with pytest.raises(RpcError, match="getSignaturesForAddress: unexpected response"):
+        rpc.get_signature_page(ADDR)
+
+
+def test_invalid_url_is_an_rpc_error():
+    with pytest.raises(RpcError, match="getBalance: invalid RPC URL"):
+        SolanaRpc("http://localhost:port").get_balance(ADDR)
