@@ -66,10 +66,19 @@ def main(
 
     watcher = WalletWatcher(rpc or SolanaRpc(args.rpc), args.addresses, threshold)
     round_number = 0
+    failed: list[str] = []
+
+    def keep_watching(address: str, exc: RpcError) -> None:
+        failed.append(address)
+        print(f"warning: {address}: {exc}; will try again", file=sys.stderr)
+
     try:
         while True:
             round_number += 1
-            for event in watcher.poll():
+            failed.clear()
+            # Without a baseline there is nothing to watch, and the cause is usually a wrong URL or
+            # key, so the first round has to succeed. Later failures are outages to sit out.
+            for event in watcher.poll(on_error=keep_watching if round_number > 1 else None):
                 line = {"kind": event.kind, "address": event.address, **event.detail}
                 if event.kind == "balance_change":
                     line["delta_sol"] = format_sol(event.detail["delta"])
@@ -80,7 +89,7 @@ def main(
                     except WebhookError as exc:
                         print(f"warning: {exc}", file=sys.stderr)
             if args.rounds and round_number >= args.rounds:
-                return 0
+                return 1 if failed else 0
             time.sleep(args.interval)
     except RpcError as exc:
         print(f"error: {exc}", file=sys.stderr)

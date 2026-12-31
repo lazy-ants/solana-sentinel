@@ -26,7 +26,11 @@ solana-sentinel So11111111111111111111111111111111111111112 \
 - All successful transactions since the previous poll are listed, newest first. After a burst the
   watcher reads the history in pages of 1000, so a very busy address costs extra RPC calls.
 - Transient errors (HTTP 429/5xx, network errors, a page instead of JSON) are retried with
-  exponential backoff; JSON-RPC errors and 4xx responses fail fast. Exit codes: `0` ok, `1` RPC failure, `2` bad input.
+  exponential backoff; JSON-RPC errors and 4xx responses fail fast.
+- If the first poll fails, the watcher stops. Later it prints a warning for each wallet it could not
+  read, keeps watching, and reports what happened in the meantime once the node answers again.
+- Exit codes: `0` ok, `1` the first poll failed, or the last one of `--rounds` was incomplete,
+  `2` bad input.
 - Amounts use integer lamports and `Decimal`, never floats.
 
 ## Webhooks

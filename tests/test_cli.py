@@ -4,7 +4,7 @@ import pytest
 
 from solana_sentinel.cli import main
 
-from .conftest import ADDR
+from .conftest import ADDR, OTHER
 
 
 def test_rejects_invalid_address(capsys):
@@ -77,3 +77,41 @@ def test_version_flag(capsys):
 def test_rejects_out_of_range_options(flag, value, message, rpc, capsys):
     assert main([ADDR, f"{flag}={value}"], rpc=rpc) == 2
     assert message in capsys.readouterr().err
+
+
+def _script_rounds(monkeypatch, *steps):
+    """Runs one step in each pause between two polls."""
+    remaining = list(steps)
+    monkeypatch.setattr("time.sleep", lambda _s: remaining.pop(0)())
+
+
+def test_an_outage_does_not_stop_the_watcher_or_lose_events(chain, rpc, capsys, monkeypatch):
+    chain.signatures[ADDR] = ["s1"]
+
+    def goes_down():
+        chain.down = {("getBalance", ADDR)}
+        chain.signatures[ADDR] = ["s2", "s1"]
+
+    _script_rounds(monkeypatch, goes_down, lambda: chain.down.clear())
+    assert main([ADDR, "--rounds", "3"], rpc=rpc) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == f"warning: {ADDR}: HTTP 403; will try again\n"
+    assert [json.loads(line)["signatures"] for line in captured.out.splitlines()] == [["s2"]]
+
+
+def test_a_wallet_that_fails_does_not_hold_back_the_others(chain, rpc, capsys, monkeypatch):
+    def change():
+        chain.down = {("getBalance", ADDR)}
+        chain.balances[OTHER] = 5
+
+    _script_rounds(monkeypatch, change)
+    # The last round was incomplete, which a script running a fixed number of rounds has to see.
+    assert main([ADDR, OTHER, "--rounds", "2"], rpc=rpc) == 1
+    assert json.loads(capsys.readouterr().out)["address"] == OTHER
+
+
+def test_a_wallet_that_cannot_be_read_at_the_start_stops_the_watcher(chain, rpc, capsys):
+    chain.down = {("getBalance", OTHER)}
+    assert main([ADDR, OTHER], rpc=rpc) == 1
+    assert capsys.readouterr().err == "error: HTTP 403\n"
